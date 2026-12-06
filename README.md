@@ -37,6 +37,7 @@ Across each model and dataset pair, we investigate three main axes:
 | File | Track & Model | Datasets | Analyses |
 | :--- | :--- | :--- | :--- |
 | [`roberta_mnli_banking77_lora.ipynb`](./roberta_mnli_banking77_lora.ipynb) | Encoder (`roberta-base`) | `GLUE-MNLI`, `BANKING77` | Rank sweep vs. Full FT, Attention vs. MLP (~300K budget), SVD/subspace analysis, weight-merging latency & qualitative checks |
+| [`gpt2_e2e_wikisql_lora.ipynb`](./gpt2_e2e_wikisql_lora.ipynb) | Decoder (`gpt2`) | `E2E NLG`, `WikiSQL` | Full mirror of the Encoder notebook: rank sweep vs. Full FT (+ 9-epoch control), Attention vs. MLP (~300K budget), 12-layer SVD/subspace & $W_0$ amplification, weight-merging latency & qualitative checks |
 | [`LLM(GPTE2E).ipynb`](./LLM(GPTE2E).ipynb) | Decoder (`gpt2-medium`) | `E2E NLG` | Custom `LoRAConv1D` & `LoRAMergedQKV`, weight-target comparison, rank sweep ($r \in \{1..64\}$) with beam-search BLEU-4, SVD & $W_0$ amplification (Layer 12) |
 | [`LLM(GPTAlpaca).ipynb`](./LLM(GPTAlpaca).ipynb) | Decoder (`gpt2`) | `Stanford Alpaca` | Custom `LoRAConv1D` & `LoRAMergedQKV`, weight-target comparison (~147K budget), rank sweep ($r \in \{1..64\}$), SVD & $W_0$ amplification (Layer 6) |
 
@@ -79,7 +80,46 @@ Across each model and dataset pair, we investigate three main axes:
 
 ---
 
-## Key Findings — Decoder Track (`GPT-2`: E2E NLG & Stanford Alpaca)
+## Key Findings — Decoder Track (`gpt2`: E2E NLG & WikiSQL)
+
+From [`gpt2_e2e_wikisql_lora.ipynb`](./gpt2_e2e_wikisql_lora.ipynb) (mirroring the `roberta-base` protocol: 3 epochs, $\alpha = 2r$, `lr=4e-4` for LoRA vs. `lr=5e-5` for Full FT):
+
+### 1. Rank Effect Analysis ($W_q, W_v$) vs. Full Fine-Tuning
+
+| Configuration | LoRA Params | E2E BLEU | E2E (% of FT) | E2E VRAM | WikiSQL LF Acc | WikiSQL (% of FT) | WikiSQL VRAM |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Full Fine-Tuning** | 124M (all) | **69.02** | 100.0% | 4,128 MB | **63.50%** | 100.0% | 8,689 MB |
+| **LoRA $r=1$** | 36.9K | 52.94 | 76.7% | 3,059 MB | 33.60% | 52.9% | 7,394 MB |
+| **LoRA $r=2$** | 73.7K | 54.56 | 79.0% | 3,060 MB | 38.50% | 60.6% | 7,395 MB |
+| **LoRA $r=4$** | 147.5K | 58.05 | 84.1% | 3,061 MB | 41.70% | 65.7% | 7,396 MB |
+| **LoRA $r=8$** | 294.9K | 62.79 | 91.0% | 3,063 MB | 45.00% | 70.9% | 7,399 MB |
+| **LoRA $r=16$** | 589.8K | 65.04 | 94.2% | 3,068 MB | 46.90% | 73.9% | 7,405 MB |
+| **LoRA $r=32$** | 1.18M | 68.62 | 99.4% | 3,077 MB | 53.00% | 83.5% | 7,417 MB |
+
+- **Task complexity gap:** At 3 epochs, LoRA $r=32$ reaches **99.4%** of Full FT on E2E NLG (**68.62** vs. 69.02 BLEU) while cutting VRAM by ~26%, whereas on **WikiSQL** (exact logical-form SQL generation) the gap to Full FT remains wider (**53.00%** vs. 63.50%, 83.5% of FT).
+- **Training-step control (E2E, 9 epochs):** Extending training from 3 → 9 epochs raises LoRA $r=1$ from 52.94 → **60.58 BLEU** and pushes LoRA $r=8$ from 62.79 → **69.95 BLEU** (exceeding Full FT's 69.02).
+
+### 2. Which Weights to Adapt (Matched $\sim 300\text{K}$ Budget)
+
+| Adapted Modules | Rank | LoRA Params | E2E BLEU | WikiSQL LF Acc |
+| :--- | :---: | :---: | :---: | :---: |
+| `Attn {Wq, Wv}` | 8 | 294.9K | 62.79 | 45.00% |
+| `All-Attn {Wq, Wk, Wv, Wo}` | 4 | 294.9K | 64.21 | 46.60% |
+| `MLP-Only {Win, Wout}` | 3 | 276.5K | 65.82 | 47.10% |
+| `Attn + MLP (All Linear)` | 2 | 331.8K | **67.78** | **49.90%** |
+
+- Spreading the budget across **all linear layers (`Attn + MLP`, $r=2$)** wins clearly on both E2E (**67.78 BLEU**, 98.2% of FT) and WikiSQL (**49.90% LF Acc**, 78.6% of FT), outperforming `Attn {Wq, Wv}` ($r=8$) by **+5.0 BLEU** and **+4.9% LF Acc**.
+
+### 3. 12-Layer SVD, Subspace Overlap & Weight Merging
+
+- **Strong cross-rank & cross-seed alignment:** Mean top-1 cross-rank similarity ($r=8$ vs. $r=32$) reaches **0.786 ($W_q$) / 0.822 ($W_v$)** on E2E and **0.688 ($W_q$) / 0.697 ($W_v$)** on WikiSQL; cross-dataset overlap (E2E vs. WikiSQL) is near-orthogonal (**0.092** on $W_q$, **0.043** on $W_v$).
+- **Low effective rank:** $\Delta W_{r=32}$ collapses to an effective rank of **~3.2 ($W_q$)** and **~3.0 ($W_v$)** on both datasets.
+- **Amplification vs. $W_0$ (all layers):** **7.10×** (E2E) / **6.31×** (WikiSQL) at $r=4$; **4.66× / 4.15×** at $r=8$; **1.81× / 1.73×** at $r=32$.
+- **Zero-overhead merging:** Merged weights match unmerged logits within **$2.37 \times 10^{-4}$** max diff and reduce single-sample latency from **18.74 ms → 10.86 ms** (+72.6% overhead eliminated).
+
+---
+
+## Key Findings — Decoder Track (`gpt2-medium` E2E NLG & `gpt2` Stanford Alpaca)
 
 ### 1. Rank Effect Analysis (`q+v`)
 
@@ -137,4 +177,5 @@ jupyter notebook
 - **GLUE / MNLI:** Williams, A., Nangia, N., & Bowman, S. (2018). *A Broad-Coverage Challenge Corpus for Sentence Understanding through Inference*.
 - **BANKING77:** Casanueva, I., Temčinas, T., Gerz, D., Henderson, M., & Vulić, I. (2020). *Efficient Intent Detection with Dual Sentence Encoders*.
 - **E2E NLG:** Novikova, J., Dušek, O., & Rieser, V. (2017). *The E2E Dataset: New Challenges for End-to-End Generation*.
+- **WikiSQL:** Zhong, V., Xiong, C., & Socher, R. (2017). *Seq2SQL: Generating Structured Queries from Natural Language using Reinforcement Learning*.
 - **Stanford Alpaca:** Taori, R., et al. (2023). *Stanford Alpaca: An Instruction-following LLaMA Model*.
