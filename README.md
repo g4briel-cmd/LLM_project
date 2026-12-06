@@ -1,6 +1,6 @@
 # LLM Project — Empirical Study of LoRA (Low-Rank Adaptation)
 
-A from-scratch PyTorch implementation and experimental study of **LoRA: Low-Rank Adaptation of Large Language Models** (*Hu et al., 2021*), evaluating how low-rank adaptation behaves across **in-paper baselines** and **more complex out-of-paper tasks** for both encoder and decoder Transformer architectures.
+A from-scratch PyTorch implementation and experimental study of **LoRA: Low-Rank Adaptation of Large Language Models** (*Hu et al., 2021*), evaluating how low-rank adaptation behaves across **in-paper baselines** and **more complex out-of-paper tasks** for both **encoder (`roberta-base`)** and **decoder (`GPT-2` / `GPT-2 Medium`)** Transformer architectures.
 
 ---
 
@@ -16,8 +16,8 @@ At inference time, the adapter can be merged directly into the base weights ($W 
 
 Across each model and dataset pair, we investigate three main axes:
 
-1. **Rank Effect Analysis:** How does validation performance and peak GPU memory scale across ranks $r \in \{1, 2, 4, 8, 16, 32\}$ compared to Full Fine-Tuning? Does the low-rank hypothesis still hold on higher-complexity tasks?
-2. **Which Weights to Adapt:** Under a matched LoRA parameter budget ($\sim 300\text{K}$ parameters), how does adapting attention projections ($\{W_q, W_v\}$ or $\{W_q, W_k, W_v, W_o\}$) compare against MLP layers ($\{W_{\text{in}}, W_{\text{out}}\}$) or all linear layers?
+1. **Rank Effect Analysis:** How do validation performance, perplexity/BLEU, and peak GPU memory scale across ranks compared to Full Fine-Tuning? Does the low-rank hypothesis still hold on higher-complexity tasks?
+2. **Which Weights to Adapt:** Under a matched LoRA parameter budget, how does adapting attention projections ($\{W_q, W_v\}$ or $\{W_q, W_k, W_v, W_o\}$) compare against MLP layers ($\{W_{\text{in}}, W_{\text{out}}\}$) or all linear layers?
 3. **Singular Vector & Subspace Analysis (Paper Sections 7.2 & 7.3):**
    - Normalized Grassmann subspace similarity $\phi(A_1, A_2, i, j) = \frac{\|U_{A_1}^{i\top} U_{A_2}^j\|_F^2}{\min(i, j)}$ across **ranks**, **random seeds**, and **datasets**.
    - Singular value spectrum decay and **effective rank** across Transformer layers.
@@ -25,24 +25,24 @@ Across each model and dataset pair, we investigate three main axes:
 
 ### Overall Experimental Design
 
-The broader project compares **two model families** (an encoder and a decoder), each evaluated on an **in-paper baseline** plus **more complex out-of-paper datasets**:
-
 | Track | Backbone | In-Paper Baseline | Complex Out-of-Paper Stress Tests |
 | :--- | :--- | :--- | :--- |
 | **Encoder** | `roberta-base` | `GLUE-MNLI` (3-class NLI) | `BANKING77` (77-class intent classification), `LEDGAR` (100-class legal clauses) |
-| **Decoder** | `GPT-2` | Data-to-Text NLG (BLEU baseline) | `WikiSQL` (Text-to-SQL), `Alpaca` (Instruction following) |
+| **Decoder** | `gpt2` / `gpt2-medium` | `E2E NLG` (data-to-text, BLEU) | `Stanford Alpaca` (instruction following), `WikiSQL` (Text-to-SQL) |
 
 ---
 
 ## Repository Contents
 
-| File | Description |
-| :--- | :--- |
-| [`roberta_mnli_banking77_lora.ipynb`](./roberta_mnli_banking77_lora.ipynb) | Complete from-scratch PyTorch LoRA implementation and experiments on `roberta-base` for **GLUE-MNLI** and **BANKING77** (Rank Sweep, Attention vs. MLP, SVD/Subspace Analysis, Weight-Merging Latency Check, and Qualitative Inferences). |
+| File | Track & Model | Datasets | Analyses |
+| :--- | :--- | :--- | :--- |
+| [`roberta_mnli_banking77_lora.ipynb`](./roberta_mnli_banking77_lora.ipynb) | Encoder (`roberta-base`) | `GLUE-MNLI`, `BANKING77` | Rank sweep vs. Full FT, Attention vs. MLP (~300K budget), SVD/subspace analysis, weight-merging latency & qualitative checks |
+| [`LLM(GPTE2E).ipynb`](./LLM(GPTE2E).ipynb) | Decoder (`gpt2-medium`) | `E2E NLG` | Custom `LoRAConv1D` & `LoRAMergedQKV`, weight-target comparison, rank sweep ($r \in \{1..64\}$) with beam-search BLEU-4, SVD & $W_0$ amplification (Layer 12) |
+| [`LLM(GPTAlpaca).ipynb`](./LLM(GPTAlpaca).ipynb) | Decoder (`gpt2`) | `Stanford Alpaca` | Custom `LoRAConv1D` & `LoRAMergedQKV`, weight-target comparison (~147K budget), rank sweep ($r \in \{1..64\}$), SVD & $W_0$ amplification (Layer 6) |
 
 ---
 
-## Key Findings (`roberta-base`: GLUE-MNLI vs. BANKING77)
+## Key Findings — Encoder Track (`roberta-base`: GLUE-MNLI & BANKING77)
 
 ### 1. Rank Effect Analysis ($W_q, W_v$, $\alpha = 2r$)
 
@@ -68,32 +68,65 @@ The broader project compares **two model families** (an encoder and a decoder), 
 | `MLP-Only {Win, Wout}` | 3 | 276.5K | 78.95% | **91.36%** |
 | `Attn + MLP (All Linear)` | 2 | 331.8K | 79.25% | 90.91% |
 
-- Attention adaptation leads slightly on **MNLI**, whereas **MLP-only adaptation** achieves the highest accuracy on **BANKING77** (**91.36%**), showing that the optimal target modules depend on task structure.
+- Attention adaptation leads slightly on **MNLI**, whereas **MLP-only adaptation** achieves the highest accuracy on **BANKING77** (**91.36%**).
 
-### 3. Singular Vector & Subspace Analysis
+### 3. SVD, Subspace Overlap & Weight Merging
 
-- **Low effective rank:** Even when trained at $r=32$, the spectral-entropy effective rank of $\Delta W$ collapses to **~2.7 on $W_q$** and **~4.0–4.3 on $W_v$** for both datasets.
-- **Task-specific subspaces:** Cross-rank and cross-seed subspace overlaps are well above the random baseline ($8/768 \approx 0.010$), whereas cross-dataset overlap between MNLI and BANKING77 is near-orthogonal ($\phi(8,8) = 0.043$ on $W_q$, $0.026$ on $W_v$).
-- **Amplification of pretrained directions:** Learned $\Delta W$ aligns more strongly with $W_0$ than random subspaces, with amplification factors of **~6.0–6.5×** at $r=4$ and **~4.0–4.2×** at $r=8$.
+- **Low effective rank:** Even at $r=32$, the spectral-entropy effective rank of $\Delta W$ collapses to **~2.7 on $W_q$** and **~4.0–4.3 on $W_v$** for both tasks.
+- **Task-specific subspaces:** Cross-rank and cross-seed overlaps exceed the random baseline ($8/768 \approx 0.010$), while cross-dataset overlap (MNLI vs. BANKING77) is near-orthogonal ($\phi(8,8) = 0.043$ on $W_q$, $0.026$ on $W_v$).
+- **Amplification vs. $W_0$:** **~6.0–6.5×** at $r=4$ and **~4.0–4.2×** at $r=8$.
+- **Zero-overhead merging:** Merged weights match unmerged logits within **$4.65 \times 10^{-6}$** max diff and cut single-sample latency from **17.78 ms → 10.02 ms** (+77.4% overhead eliminated).
 
-### 4. Weight Merging & Inference Latency
+---
 
-- Merging $W = W_0 + \frac{\alpha}{r} B A$ matches unmerged logits within a max absolute difference of **$4.65 \times 10^{-6}$**.
-- Single-sample (`batch_size=1`) latency drops from **17.78 ms** (unmerged) to **10.02 ms** (merged), eliminating **+77.4%** dynamic branch overhead.
+## Key Findings — Decoder Track (`GPT-2`: E2E NLG & Stanford Alpaca)
+
+### 1. Rank Effect Analysis (`q+v`)
+
+| Rank $r$ | E2E (`gpt2-medium`, $\alpha=32$) Params | E2E Val PPL | E2E Test BLEU-4 | Alpaca (`gpt2`, $\alpha=16$) Params | Alpaca Val Loss | Alpaca Val PPL |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **1** | 98.3K (0.03%) | 3.698 | 63.45 | 36.9K (0.03%) | 2.2122 | 9.136 |
+| **2** | 196.6K (0.06%) | 3.624 | 63.06 | 73.7K (0.06%) | 2.2042 | 9.063 |
+| **4** | 393.2K (0.11%) | 3.588 | 63.37 | 147.5K (0.12%) | 2.2011 | 9.035 |
+| **8** | 786.4K (0.22%) | 3.567 | 63.95 | 294.9K (0.24%) | 2.2021 | 9.044 |
+| **16** | 1.57M (0.44%) | 3.548 | **64.36** | 589.8K (0.47%) | **2.1999** | **9.024** |
+| **64** | 6.29M (1.74%) | **3.538** | 63.55 | 2.36M (1.86%) | 2.2007 | 9.032 |
+
+- On both **E2E NLG** and **Alpaca**, low ranks ($r = 1\text{–}4$) already capture nearly all gains; performance peaks around $r = 16$ and plateaus or slightly degrades in BLEU at $r = 64$.
+
+### 2. Which Weights to Adapt (Matched Parameter Budget)
+
+* **Stanford Alpaca (`gpt2`, ~147K budget, except MLP 92K):**
+  * **Best:** `mlp_fc + mlp_proj` ($r=1$, 92.2K params) → **Val Loss 2.1736 / PPL 8.79**
+  * **2nd:** `q+k+v+o` ($r=2$, 147.5K params) → **Val Loss 2.1857 / PPL 8.90**
+  * **3rd:** `q+v` ($r=4$, 147.5K params) → **Val Loss 2.2011 / PPL 9.04**
+  * Single matrices (`v`: 9.18, `o`: 9.22, `q`: 9.74, `k`: 9.77 PPL) underperform multi-module adaptation.
+* **E2E NLG (`gpt2-medium`, 393K budget):**
+  * `q+k` ($r=4$) achieves **65.06 BLEU** (PPL 3.90), `k` ($r=8$) **64.90 BLEU** (PPL 4.05), `v` ($r=8$) **64.34 BLEU** (PPL 3.77), `q` ($r=8$) **63.72 BLEU** (PPL 4.09), `o` ($r=8$) **63.49 BLEU** (PPL 3.69), and `q+v` ($r=4$) **63.37 BLEU** (lowest PPL **3.59**).
+
+### 3. SVD & Pretrained $W_0$ Amplification (Middle Layer, $r=8$ vs. $r=64$)
+
+| Task & Layer | Rank $r$ | $W_q$ Amplification ($\|\Delta W\|_F / \|U^\top W_0 V\|_F$) | $W_v$ Amplification ($\|\Delta W\|_F / \|U^\top W_0 V\|_F$) |
+| :--- | :---: | :---: | :---: |
+| **E2E NLG** (`gpt2-medium`, Layer 12) | 8 | **6.33×** | **6.19×** |
+| **E2E NLG** (`gpt2-medium`, Layer 12) | 64 | 0.73× | 0.79× |
+| **Stanford Alpaca** (`gpt2`, Layer 6) | 8 | **1.47×** | **1.72×** |
+| **Stanford Alpaca** (`gpt2`, Layer 6) | 64 | 0.16× | 0.18× |
+
+- Consistent with Hu et al. (2021) Section 7.3, lower-rank adapters ($r=8$) strongly amplify task-relevant directions that are not dominant in $W_0$ — with markedly stronger amplification on the narrow structured task (**E2E NLG**: ~6.2×) than on broad multi-task instruction tuning (**Alpaca**: ~1.5–1.7×).
 
 ---
 
 ## How to Run
 
 ### Google Colab (Recommended)
-1. Open [`roberta_mnli_banking77_lora.ipynb`](./roberta_mnli_banking77_lora.ipynb) in Google Colab.
-2. Select a GPU runtime (**Runtime → Change runtime type → T4 / L4 GPU**).
-3. Run all cells — all dependencies (`torch`, `transformers`, `pandas`, `numpy`, `matplotlib`, `scikit-learn`) are pre-installed in Colab, and datasets are fetched directly via Hugging Face Parquet endpoints.
+1. Open any notebook in Google Colab and select a GPU runtime (**Runtime → Change runtime type → T4 / L4 GPU**).
+2. Run all cells — dependencies are pre-installed (or installed in Cell 0 via `pip install -q datasets nltk` for `LLM(GPTE2E).ipynb`), and all datasets are fetched automatically from Hugging Face / GitHub.
 
 ### Local Environment
 ```bash
-pip install torch transformers numpy pandas matplotlib scikit-learn pyarrow
-jupyter notebook roberta_mnli_banking77_lora.ipynb
+pip install torch transformers datasets nltk numpy pandas matplotlib scikit-learn pyarrow
+jupyter notebook
 ```
 
 ---
@@ -103,3 +136,5 @@ jupyter notebook roberta_mnli_banking77_lora.ipynb
 - **LoRA:** Hu, E. J., Shen, Y., Wallis, P., Allen-Zhu, Z., Li, Y., Wang, S., Wang, L., & Chen, W. (2021). *LoRA: Low-Rank Adaptation of Large Language Models*. [arXiv:2106.09685](https://arxiv.org/abs/2106.09685)
 - **GLUE / MNLI:** Williams, A., Nangia, N., & Bowman, S. (2018). *A Broad-Coverage Challenge Corpus for Sentence Understanding through Inference*.
 - **BANKING77:** Casanueva, I., Temčinas, T., Gerz, D., Henderson, M., & Vulić, I. (2020). *Efficient Intent Detection with Dual Sentence Encoders*.
+- **E2E NLG:** Novikova, J., Dušek, O., & Rieser, V. (2017). *The E2E Dataset: New Challenges for End-to-End Generation*.
+- **Stanford Alpaca:** Taori, R., et al. (2023). *Stanford Alpaca: An Instruction-following LLaMA Model*.
