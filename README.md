@@ -32,14 +32,26 @@ Across each model and dataset pair, we investigate three main axes:
 
 ---
 
-## Repository Contents
+## Repository Structure
+
+```text
+LLM_project/
+├── README.md
+├── lora_master_study.ipynb                    # Unified Encoder + Decoder master notebook (all 5 tasks)
+└── notebooks/                                 # Individual executed notebooks (with saved Colab outputs & plots)
+    ├── roberta_mnli_banking77_lora.ipynb
+    ├── gpt2_e2e_wikisql_lora.ipynb
+    ├── LLM(GPTE2E).ipynb
+    └── LLM(GPTAlpaca).ipynb
+```
 
 | File | Track & Model | Datasets | Analyses |
 | :--- | :--- | :--- | :--- |
-| [`roberta_mnli_banking77_lora.ipynb`](./roberta_mnli_banking77_lora.ipynb) | Encoder (`roberta-base`) | `GLUE-MNLI`, `BANKING77` | Rank sweep vs. Full FT, Attention vs. MLP (~300K budget), SVD/subspace analysis, weight-merging latency & qualitative checks |
-| [`gpt2_e2e_wikisql_lora.ipynb`](./gpt2_e2e_wikisql_lora.ipynb) | Decoder (`gpt2`) | `E2E NLG`, `WikiSQL` | Full mirror of the Encoder notebook: rank sweep vs. Full FT (+ 9-epoch control), Attention vs. MLP (~300K budget), 12-layer SVD/subspace & $W_0$ amplification, weight-merging latency & qualitative checks |
-| [`LLM(GPTE2E).ipynb`](./LLM(GPTE2E).ipynb) | Decoder (`gpt2-medium`) | `E2E NLG` | Custom `LoRAConv1D` & `LoRAMergedQKV`, weight-target comparison, rank sweep ($r \in \{1..64\}$) with beam-search BLEU-4, SVD & $W_0$ amplification (Layer 12) |
-| [`LLM(GPTAlpaca).ipynb`](./LLM(GPTAlpaca).ipynb) | Decoder (`gpt2`) | `Stanford Alpaca` | Custom `LoRAConv1D` & `LoRAMergedQKV`, weight-target comparison (~147K budget), rank sweep ($r \in \{1..64\}$), SVD & $W_0$ amplification (Layer 6) |
+| [`lora_master_study.ipynb`](./lora_master_study.ipynb) | **Unified Master** (`roberta-base` + `gpt2`) | `MNLI`, `BANKING77`, `E2E`, `WikiSQL`, `Alpaca` | Single self-contained notebook unifying all 5 tasks with disk caching (`RESULTS_DIR`), cross-architecture "% of Full FT" & VRAM plots, 12-layer SVD/subspace analysis, latency benchmarks, and optional `gpt2-medium` appendix |
+| [`notebooks/roberta_mnli_banking77_lora.ipynb`](./notebooks/roberta_mnli_banking77_lora.ipynb) | Encoder (`roberta-base`) | `GLUE-MNLI`, `BANKING77` | Executed Colab run: rank sweep vs. Full FT, Attention vs. MLP (~300K budget), SVD/subspace analysis, weight-merging latency & qualitative checks |
+| [`notebooks/gpt2_e2e_wikisql_lora.ipynb`](./notebooks/gpt2_e2e_wikisql_lora.ipynb) | Decoder (`gpt2`) | `E2E NLG`, `WikiSQL` | Executed Colab run mirroring the Encoder notebook: rank sweep vs. Full FT (+ 9-epoch control), Attention vs. MLP (~300K budget), 12-layer SVD/subspace & $W_0$ amplification, latency & qualitative checks |
+| [`notebooks/LLM(GPTE2E).ipynb`](./notebooks/LLM(GPTE2E).ipynb) | Decoder (`gpt2-medium`) | `E2E NLG` | Executed Colab run: custom `LoRAConv1D` & `LoRAMergedQKV`, weight-target comparison, rank sweep ($r \in \{1..64\}$) with beam-search BLEU-4, SVD & $W_0$ amplification (Layer 12) |
+| [`notebooks/LLM(GPTAlpaca).ipynb`](./notebooks/LLM(GPTAlpaca).ipynb) | Decoder (`gpt2`) | `Stanford Alpaca` | Executed Colab run: custom `LoRAConv1D` & `LoRAMergedQKV`, weight-target comparison (~147K budget), rank sweep ($r \in \{1..64\}$), SVD & $W_0$ amplification (Layer 6) |
 
 ---
 
@@ -82,7 +94,7 @@ Across each model and dataset pair, we investigate three main axes:
 
 ## Key Findings — Decoder Track (`gpt2`: E2E NLG & WikiSQL)
 
-From [`gpt2_e2e_wikisql_lora.ipynb`](./gpt2_e2e_wikisql_lora.ipynb) (mirroring the `roberta-base` protocol: 3 epochs, $\alpha = 2r$, `lr=4e-4` for LoRA vs. `lr=5e-5` for Full FT):
+From [`notebooks/gpt2_e2e_wikisql_lora.ipynb`](./notebooks/gpt2_e2e_wikisql_lora.ipynb) (mirroring the `roberta-base` protocol: 3 epochs, $\alpha = 2r$, `lr=4e-4` for LoRA vs. `lr=5e-5` for Full FT):
 
 ### 1. Rank Effect Analysis ($W_q, W_v$) vs. Full Fine-Tuning
 
