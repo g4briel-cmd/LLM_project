@@ -37,9 +37,10 @@ Across each model and dataset pair, we investigate three main axes:
 ```text
 LLM_project/
 ├── README.md
-├── lora_master_study.ipynb                    # Unified Encoder + Decoder master notebook (all 5 tasks, consistent protocol)
+├── lora_master_study.ipynb                    # Unified Encoder + Decoder master notebook (all 6 tasks: 3 Encoder + 3 Decoder)
 └── notebooks/                                 # Individual executed notebooks (with saved Colab outputs & plots)
     ├── roberta_mnli_banking77_lora.ipynb
+    ├── roberta_mnli_ledgar_lora.ipynb         # Executed RoBERTa (MNLI + LEDGAR 100-class legal clauses)
     ├── llmgpt2.ipynb                          # Unified GPT-2 (E2E, WikiSQL, Alpaca) with full Table 5 + MLP suite
     ├── gpt2_e2e_wikisql_lora.ipynb
     ├── LLM(GPTE2E).ipynb
@@ -48,8 +49,9 @@ LLM_project/
 
 | File | Track & Model | Datasets | Analyses |
 | :--- | :--- | :--- | :--- |
-| [`lora_master_study.ipynb`](./lora_master_study.ipynb) | **Unified Master** (`roberta-base` + `gpt2`) | `MNLI`, `BANKING77`, `E2E`, `WikiSQL`, `Alpaca` | Single Colab-ready notebook unifying all 5 tasks under one protocol (fixed $\alpha=32$, `lr=4e-4`, full Table 5 + MLP 9-config suite, split-by-model plots, 12-layer SVD & $W_0$ amplification, zero-latency merge check, Google Drive / disk cache) |
+| [`lora_master_study.ipynb`](./lora_master_study.ipynb) | **Unified Master** (`roberta-base` + `gpt2`) | `MNLI`, `BANKING77`, `LEDGAR`, `E2E`, `WikiSQL`, `Alpaca` | Single Colab-ready notebook unifying all **6 tasks** (3 Encoder + 3 Decoder) under one protocol (fixed $\alpha=32$, `lr=4e-4`, full Table 5 + MLP 9-config suite, split-by-model plots, 12-layer SVD & $W_0$ amplification, zero-latency merge check, Google Drive / disk cache) |
 | [`notebooks/roberta_mnli_banking77_lora.ipynb`](./notebooks/roberta_mnli_banking77_lora.ipynb) | Encoder (`roberta-base`) | `GLUE-MNLI`, `BANKING77` | Executed Colab run: rank sweep vs. Full FT, Attention vs. MLP (~300K budget), 12-layer SVD/subspace analysis, weight-merging latency & qualitative checks |
+| [`notebooks/roberta_mnli_ledgar_lora.ipynb`](./notebooks/roberta_mnli_ledgar_lora.ipynb) | Encoder (`roberta-base`) | `GLUE-MNLI`, `LEDGAR` | Executed Colab run: rank sweep vs. Full FT on 100-class imbalanced legal clauses (LoRA boosts Macro-F1 by +9.4 points over Full FT while cutting VRAM by 43%) |
 | [`notebooks/llmgpt2.ipynb`](./notebooks/llmgpt2.ipynb) | Decoder (`gpt2`) | `E2E`, `WikiSQL`, `Alpaca` | Executed unified GPT-2 Colab run: fixed $\alpha=32$, rank sweep vs. Full FT, **full Table 5 + MLP (9 configs)**, Layer-6 SVD & $W_0$ amplification, and 3-way cross-dataset SVD heatmaps |
 | [`notebooks/gpt2_e2e_wikisql_lora.ipynb`](./notebooks/gpt2_e2e_wikisql_lora.ipynb) | Decoder (`gpt2`) | `E2E NLG`, `WikiSQL` | Executed Colab run mirroring the Encoder notebook: rank sweep vs. Full FT (+ 9-epoch control), Attention vs. MLP (~300K budget), 12-layer SVD/subspace & $W_0$ amplification, latency & qualitative checks |
 | [`notebooks/LLM(GPTE2E).ipynb`](./notebooks/LLM(GPTE2E).ipynb) | Decoder (`gpt2-medium`) | `E2E NLG` | Executed Colab run: `gpt2-medium` beam-search BLEU-4 reproduction (`r ∈ {1..64}`), SVD & $W_0$ amplification (Layer 12) |
@@ -73,6 +75,7 @@ LLM_project/
 
 - On **GLUE-MNLI**, LoRA recovers ~98% of Full Fine-Tuning accuracy by $r=8$ while cutting peak VRAM by **~35%**.
 - On **BANKING77 (77 classes)**, LoRA **outperforms Full Fine-Tuning at every rank** (even $r=1$ with only 36.9K adapter parameters) while cutting peak VRAM by **~43%**.
+- On **LEDGAR (100 imbalanced legal clauses, [`notebooks/roberta_mnli_ledgar_lora.ipynb`](./notebooks/roberta_mnli_ledgar_lora.ipynb))**, LoRA outperforms Full FT at every rank (**74.94%–75.71% Acc** vs. **73.77%**) and dramatically improves **Macro-F1** from **54.87% (Full FT)** to **64.24% ($r=4$)** (**+9.4 points**), showing strong regularization on rare classes while cutting VRAM by **~43%** (2,742 MB → 1,549 MB).
 
 ### 2. Which Weights to Adapt (Matched $\sim 300\text{K}$ Budget)
 
@@ -211,6 +214,7 @@ jupyter notebook
 - **LoRA:** Hu, E. J., Shen, Y., Wallis, P., Allen-Zhu, Z., Li, Y., Wang, S., Wang, L., & Chen, W. (2021). *LoRA: Low-Rank Adaptation of Large Language Models*. [arXiv:2106.09685](https://arxiv.org/abs/2106.09685)
 - **GLUE / MNLI:** Williams, A., Nangia, N., & Bowman, S. (2018). *A Broad-Coverage Challenge Corpus for Sentence Understanding through Inference*.
 - **BANKING77:** Casanueva, I., Temčinas, T., Gerz, D., Henderson, M., & Vulić, I. (2020). *Efficient Intent Detection with Dual Sentence Encoders*.
+- **LEDGAR / LexGLUE:** Tuggener, D., et al. (2020) & Chalkidis, I., et al. (2022). *LexGLUE: A Benchmark Dataset for Legal Language Understanding in English*.
 - **E2E NLG:** Novikova, J., Dušek, O., & Rieser, V. (2017). *The E2E Dataset: New Challenges for End-to-End Generation*.
 - **WikiSQL:** Zhong, V., Xiong, C., & Socher, R. (2017). *Seq2SQL: Generating Structured Queries from Natural Language using Reinforcement Learning*.
 - **Stanford Alpaca:** Taori, R., et al. (2023). *Stanford Alpaca: An Instruction-following LLaMA Model*.
