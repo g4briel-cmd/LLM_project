@@ -37,9 +37,10 @@ Across each model and dataset pair, we investigate three main axes:
 ```text
 LLM_project/
 ├── README.md
-├── lora_master_study.ipynb                    # Unified Encoder + Decoder master notebook (all 5 tasks)
+├── lora_master_study.ipynb                    # Unified Encoder + Decoder master notebook (all 5 tasks, consistent protocol)
 └── notebooks/                                 # Individual executed notebooks (with saved Colab outputs & plots)
     ├── roberta_mnli_banking77_lora.ipynb
+    ├── llmgpt2.ipynb                          # Unified GPT-2 (E2E, WikiSQL, Alpaca) with full Table 5 + MLP suite
     ├── gpt2_e2e_wikisql_lora.ipynb
     ├── LLM(GPTE2E).ipynb
     └── LLM(GPTAlpaca).ipynb
@@ -47,11 +48,12 @@ LLM_project/
 
 | File | Track & Model | Datasets | Analyses |
 | :--- | :--- | :--- | :--- |
-| [`lora_master_study.ipynb`](./lora_master_study.ipynb) | **Unified Master** (`roberta-base` + `gpt2`) | `MNLI`, `BANKING77`, `E2E`, `WikiSQL`, `Alpaca` | Single self-contained notebook unifying all 5 tasks with disk caching (`RESULTS_DIR`), cross-architecture "% of Full FT" & VRAM plots, 12-layer SVD/subspace analysis, latency benchmarks, and optional `gpt2-medium` appendix |
-| [`notebooks/roberta_mnli_banking77_lora.ipynb`](./notebooks/roberta_mnli_banking77_lora.ipynb) | Encoder (`roberta-base`) | `GLUE-MNLI`, `BANKING77` | Executed Colab run: rank sweep vs. Full FT, Attention vs. MLP (~300K budget), SVD/subspace analysis, weight-merging latency & qualitative checks |
+| [`lora_master_study.ipynb`](./lora_master_study.ipynb) | **Unified Master** (`roberta-base` + `gpt2`) | `MNLI`, `BANKING77`, `E2E`, `WikiSQL`, `Alpaca` | Single Colab-ready notebook unifying all 5 tasks under one protocol (fixed $\alpha=32$, `lr=4e-4`, full Table 5 + MLP 9-config suite, split-by-model plots, 12-layer SVD & $W_0$ amplification, zero-latency merge check, Google Drive / disk cache) |
+| [`notebooks/roberta_mnli_banking77_lora.ipynb`](./notebooks/roberta_mnli_banking77_lora.ipynb) | Encoder (`roberta-base`) | `GLUE-MNLI`, `BANKING77` | Executed Colab run: rank sweep vs. Full FT, Attention vs. MLP (~300K budget), 12-layer SVD/subspace analysis, weight-merging latency & qualitative checks |
+| [`notebooks/llmgpt2.ipynb`](./notebooks/llmgpt2.ipynb) | Decoder (`gpt2`) | `E2E`, `WikiSQL`, `Alpaca` | Executed unified GPT-2 Colab run: fixed $\alpha=32$, rank sweep vs. Full FT, **full Table 5 + MLP (9 configs)**, Layer-6 SVD & $W_0$ amplification, and 3-way cross-dataset SVD heatmaps |
 | [`notebooks/gpt2_e2e_wikisql_lora.ipynb`](./notebooks/gpt2_e2e_wikisql_lora.ipynb) | Decoder (`gpt2`) | `E2E NLG`, `WikiSQL` | Executed Colab run mirroring the Encoder notebook: rank sweep vs. Full FT (+ 9-epoch control), Attention vs. MLP (~300K budget), 12-layer SVD/subspace & $W_0$ amplification, latency & qualitative checks |
-| [`notebooks/LLM(GPTE2E).ipynb`](./notebooks/LLM(GPTE2E).ipynb) | Decoder (`gpt2-medium`) | `E2E NLG` | Executed Colab run: custom `LoRAConv1D` & `LoRAMergedQKV`, weight-target comparison, rank sweep ($r \in \{1..64\}$) with beam-search BLEU-4, SVD & $W_0$ amplification (Layer 12) |
-| [`notebooks/LLM(GPTAlpaca).ipynb`](./notebooks/LLM(GPTAlpaca).ipynb) | Decoder (`gpt2`) | `Stanford Alpaca` | Executed Colab run: custom `LoRAConv1D` & `LoRAMergedQKV`, weight-target comparison (~147K budget), rank sweep ($r \in \{1..64\}$), SVD & $W_0$ amplification (Layer 6) |
+| [`notebooks/LLM(GPTE2E).ipynb`](./notebooks/LLM(GPTE2E).ipynb) | Decoder (`gpt2-medium`) | `E2E NLG` | Executed Colab run: `gpt2-medium` beam-search BLEU-4 reproduction (`r ∈ {1..64}`), SVD & $W_0$ amplification (Layer 12) |
+| [`notebooks/LLM(GPTAlpaca).ipynb`](./notebooks/LLM(GPTAlpaca).ipynb) | Decoder (`gpt2`) | `Stanford Alpaca` | Executed Colab run: `gpt2` instruction-tuning weight-target comparison & rank sweep (`r ∈ {1..64}`), SVD & $W_0$ amplification (Layer 6) |
 
 ---
 
@@ -89,6 +91,27 @@ LLM_project/
 - **Task-specific subspaces:** Cross-rank and cross-seed overlaps exceed the random baseline ($8/768 \approx 0.010$), while cross-dataset overlap (MNLI vs. BANKING77) is near-orthogonal ($\phi(8,8) = 0.043$ on $W_q$, $0.026$ on $W_v$).
 - **Amplification vs. $W_0$:** **~6.0–6.5×** at $r=4$ and **~4.0–4.2×** at $r=8$.
 - **Zero-overhead merging:** Merged weights match unmerged logits within **$4.65 \times 10^{-6}$** max diff and cut single-sample latency from **17.78 ms → 10.02 ms** (+77.4% overhead eliminated).
+
+---
+
+## Key Findings — Unified Decoder Track (`notebooks/llmgpt2.ipynb`: `gpt2`, Fixed $\alpha = 32$)
+
+Using fixed $\alpha = 32$ (Hu et al. Section 4.1) and the **full Table 5 + MLP 9-config suite** (~295K budget) on `E2E` (6k train), `WikiSQL` (6k train), and `Alpaca` (4k train):
+
+| Configuration (~295K Budget) | E2E BLEU-4 | WikiSQL LF Acc (%) | Alpaca Val PPL (↓) |
+| :--- | :---: | :---: | :---: |
+| **Full Fine-Tuning** (124M) | **69.17** | **57.60%** | **8.53** |
+| `Only Wq (r=16)` | 52.31 | 31.00% | 9.57 |
+| `Only Wk (r=16)` | 53.45 | 26.60% | 9.56 |
+| `Only Wv (r=16)` | 59.11 | 37.60% | 8.99 |
+| `Only Wo (r=16)` | 60.00 | 37.20% | 9.03 |
+| `Attn {Wq,Wk} (r=8)` | 58.19 | 34.60% | 9.37 |
+| `Attn {Wq,Wv} (r=8)` | 62.44 | 42.20% | 8.84 |
+| `All-Attn {Wq,Wk,Wv,Wo} (r=4)` | 65.73 | 47.60% | 8.72 |
+| `MLP-Only {Win,Wout} (r=3)` | 68.66 | 50.80% | 8.66 |
+| **`Attn+MLP All-Linear (r=2)`** | **69.13** | **57.20%** | **8.57** |
+
+- **Takeaway:** Under fixed $\alpha=32$, spreading the same ~300K budget across **all linear layers (`Attn+MLP`, $r=2$)** virtually matches Full Fine-Tuning across **all three** decoder tasks (**69.13 vs. 69.17** BLEU on E2E, **57.20% vs. 57.60%** LF Acc on WikiSQL, **8.57 vs. 8.53** PPL on Alpaca), while single-matrix attention adapters (`Wq`, `Wk`) trail far behind.
 
 ---
 
